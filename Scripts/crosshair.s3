@@ -1,0 +1,75 @@
+extends Control
+## 准星绘制器
+## 功能：绘制十字准星、击中反馈
+
+@export var crosshair_color: Color = Color.WHITE
+@export var hit_color: Color = Color.RED
+@export var line_length: float = 10.0
+@export var line_thickness: float = 2.0
+@export var gap: float = 5.0
+
+var current_color: Color
+var hit_timer: float = 0.0
+
+
+func iStart() -> void:
+	# 设置为全屏布局
+	set_anchors_preset(PRESET_FULL_RECT)
+	current_color = crosshair_color
+	set_update(true)
+
+
+func Update(delta: float) -> void:
+	# 击中反馈计时
+	if hit_timer > 0:
+		hit_timer -= delta
+		current_color = hit_color
+	else:
+		current_color = crosshair_color
+
+	# 重绘准星
+	queue_redraw()
+
+
+## 击中目标时调用
+func on_target_hit():
+	hit_timer = 1  # 红色闪烁0.1秒
+
+
+func _draw():
+	# 计算控件中心点
+	var center = size / 2
+
+## 绘制四条线段（上、下、左、右）
+	#draw_line(起点, 终点, 颜色, 粗细)
+	# 上
+	draw_line(
+		Vector2(center.x, center.y - gap - line_length),
+		Vector2(center.x, center.y - gap),
+		current_color,
+		line_thickness
+	)
+
+	# 下
+	draw_line(
+		Vector2(center.x, center.y + gap),
+		Vector2(center.x, center.y + gap + line_length),
+		current_color,
+		line_thickness
+	)
+
+	# 左
+	draw_line(
+		Vector2(center.x - gap - line_length, center.y),
+		Vector2(center.x - gap, center.y),
+		current_color,
+		line_thickness
+	)
+
+	# 右
+	draw_line(
+		Vector2(center.x + gap, center.y),
+		Vector2(center.x + gap + line_length, center.y),
+		current_color,
+		line_thickness
+	)

@@ -1,0 +1,147 @@
+extends CharacterBulk
+## 第一人称角色控制器
+## 功能：WASD移动、鼠标视角、右键瞄准、脚步声
+
+# ========== 移动参数 ==========
+@export var walk_speed: float = 5.0
+@export var gravity: float = 9.8
+@export var mouse_sensitivity: float = 0.002
+
+# ========== 瞄准参数 ==========
+@export var aim_fov: float = 50.0          # 瞄准时的FOV
+@export var normal_fov: float = 75.0       # 正常FOV
+@export var fov_transition_speed: float = 10.0
+@export var aim_sensitivity: float = 0.001 # 瞄准时灵敏度
+
+# 节点引用
+@onready var camera: Camera = $Camera
+@onready var footstep_audio: AudioStreamPlayer = $FootstepAudio
+
+# 状态变量
+var velocity_custom: Vector3 = Vector3.ZERO
+var is_moving: bool = false
+var is_aiming: bool = false
+
+
+func iStart() -> void:
+		# 捕获鼠标
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+	# 设置初始FOV
+	camera.fov = normal_fov
+	set_update(true)  # 启用处理
+	set_on_input(true)  # 启用输入处理
+	set_fixedupdate(true)  # 启用物理处理
+	
+
+
+func OnInput(event: InputEvent) -> void:
+	# 鼠标移动控制视角
+	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		# 根据是否瞄准选择灵敏度
+		var sensitivity = aim_sensitivity if is_aiming else mouse_sensitivity
+
+		# 左右旋转（Y轴）- 旋转整个角色
+		rotate_y(-event.relative.x * sensitivity)
+
+		# 上下旋转（X轴）- 只旋转摄像机
+		camera.rotate_x(-event.relative.y * sensitivity)
+
+		# 限制俯仰角度（防止翻转）
+		var camera_rot = camera.rotation
+		camera_rot.x = clamp(camera_rot.x, deg_to_rad(-85), deg_to_rad(85))
+		camera.rotation = camera_rot
+
+	# ESC键释放鼠标（调试用）
+	if event.is_action_pressed("ui_cancel"):
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+	# 点击屏幕重新捕获鼠标
+	if event is InputEventMouseButton and Input.mouse_mode == Input.MOUSE_MODE_VISIBLE:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+func FixedUpdate(delta: float) -> void:
+		# ========== 重力处理 ==========
+	if not is_on_floor():
+		velocity_custom.y -= gravity * delta
+	else:
+		velocity_custom.y = 0.0
+
+	# ========== WASD 移动输入 ==========
+	var input_dir = Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down")
+
+	# 如果没有配置输入映射，使用按键直接检测
+	if input_dir == Vector2.ZERO:
+		if Input.is_key_pressed(KEY_W): input_dir.y -= 1
+		if Input.is_key_pressed(KEY_S): input_dir.y += 1
+		if Input.is_key_pressed(KEY_A): input_dir.x -= 1
+		if Input.is_key_pressed(KEY_D): input_dir.x += 1
+
+	# 计算移动方向（相对于角色朝向）
+	var direction = (transform.basis * Vector3(input_dir.x, 0, input_dir.y)).normalized()
+
+	# 应用移动
+	if direction != Vector3.ZERO:
+		velocity_custom.x = direction.x * walk_speed
+		velocity_custom.z = direction.z * walk_speed
+		is_moving = true
+	else:
+		velocity_custom.x = 0.0
+		velocity_custom.z = 0.0
+		is_moving = false
+
+	# ========== 脚步声处理 ==========
+	handle_footstep_sound()
+
+	# ========== 瞄准处理 ==========
+	handle_aiming(delta)
+
+	# ========== 移动角色 ==========
+	velocity = velocity_custom
+	move_and_slide()
+
+	# ========== 推动杂物 ==========
+	push_rigidbodies()
+
+
+## 处理脚步声音效
+func handle_footstep_sound():
+	# 只在地面上移动时播放脚步声
+	if is_moving and is_on_floor():
+		if not footstep_audio.playing:
+			footstep_audio.play()
+	else:
+		# 停止移动或离开地面时立即停止音效
+		if footstep_audio.playing:
+			footstep_audio.stop()
+
+
+## 处理右键瞄准模式
+func handle_aiming(delta: float):
+	# 右键瞄准检测
+	is_aiming = Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
+
+	# 平滑过渡FOV
+	var target_fov = aim_fov if is_aiming else normal_fov
+	camera.fov = lerp(camera.fov, target_fov, fov_transition_speed * delta)
+	
+	## 推动碰到的刚体物体
+func push_rigidbodies():
+	# 遍历所有碰撞
+	for i in range(get_slide_collision_count()):
+		var collision = get_slide_collision(i)
+		var collider = collision.get_collider()
+
+		# 检查是否是刚体
+		if collider is RigidBulk:
+			# 计算推动方向（远离角色）
+			var push_direction = collision.get_normal() * -1
+			push_direction.y = 0  # 只水平推动，不往上推
+			push_direction = push_direction.normalized()
+
+			# 计算推动力（基于移动速度和质量）
+			var push_force = push_direction * walk_speed * collider.mass * 0.5
+
+			# 施加冲量
+			collider.apply_impulse(push_force)

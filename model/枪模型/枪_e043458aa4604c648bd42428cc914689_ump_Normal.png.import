@@ -1,0 +1,38 @@
+[remap]
+
+importer="texture"
+type="CompressedTexture2D"
+uid="uid://dd1uuus5dhh1g"
+path.s3tc="res://.i3d/imported/枪_e043458aa4604c648bd42428cc914689_ump_Normal.png-24ccc37d8614c40a315eabe27d9bb5ea.s3tc.ctex"
+metadata={
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
+}
+generator_parameters={
+"md5": "aa7165edc4ad105d395be316d065b5e7"
+}
+
+[deps]
+
+source_file="res://model/枪模型/枪_e043458aa4604c648bd42428cc914689_ump_Normal.png"
+dest_files=["res://.i3d/imported/枪_e043458aa4604c648bd42428cc914689_ump_Normal.png-24ccc37d8614c40a315eabe27d9bb5ea.s3tc.ctex"]
+
+[params]
+
+compress/mode=2
+compress/high_quality=false
+compress/lossy_quality=0.7
+compress/hdr_compression=1
+compress/normal_map=1
+compress/channel_pack=0
+mipmaps/generate=true
+mipmaps/limit=-1
+roughness/mode=1
+roughness/src_normal="res://model/枪模型/枪_e043458aa4604c648bd42428cc914689_ump_Normal.png"
+process/fix_alpha_border=true
+process/premult_alpha=false
+process/normal_map_invert_y=false
+process/hdr_as_srgb=false
+process/hdr_clamp_exposure=false
+process/size_limit=0
+detect_3d/compress_to=0

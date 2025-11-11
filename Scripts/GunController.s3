@@ -1,0 +1,315 @@
+extends Item3D
+## 射击控制器（弹孔跟随版）
+## 功能：射击、弹匣管理、射线检测、弹孔生成、物理击飞
+## 修复：弹孔手动跟随物体移动，不作为子节点
+
+# ========== 射击参数 ==========
+@export var max_ammo: int = 10            # 弹匣容量
+@export var fire_rate: float = 0.1        # 射击间隔（秒）
+@export var shoot_range: float = 100.0    # 射程
+@export var bullet_force: float = 15.0    # 子弹冲击力
+
+# ========== 后坐力参数 ==========
+@export var recoil_amount: float = 0.1    # 后坐力强度
+@export var recoil_recovery: float = 5.0  # 后坐力恢复速度
+
+# ========== 弹孔参数 ==========
+@export var max_bullet_holes: int = 50    # 最大弹孔数量
+@export var bullet_hole_texture: Texture2D  # 弹孔纹理
+
+# ========== 子弹视觉效果 ==========
+#@export var bullet_scene: PackedScene # 子弹场景
+var bullet_scene = preload("res://plament/bullet.iscn")
+@export var bullet_speed: float = 50.0 # 子弹飞行速度
+@export var show_bullet_tracer: bool = true # 是否显示子弹轨迹
+
+# 节点引用
+@onready var camera: Camera = $".."
+@onready var muzzle_point: SpaceMarker = $"枪/gun/MuzzlePoint"
+@onready var shoot_audio: AudioPlayer = $ShootAudio
+@onready var hit_audio: AudioPlayer = $HitAudio
+@onready var muzzle_flash: ParticlesGPU = $"枪/gun/MuzzlePoint/MuzzleFlash" if has_item("枪/gun/MuzzlePoint/MuzzleFlash") else null
+
+# 状态变量
+var current_ammo: int
+var fire_timer: float = 0.0
+var original_position: Vector3
+var recoil_offset: Vector3 = Vector3.ZERO
+var bullet_holes: Array = []
+
+# ========== 🔧 新增：弹孔跟随数据 ==========
+var bullet_hole_tracking: Array = []  # 存储弹孔与物体的关联关系
+
+# 信号（用于UI更新）
+signal ammo_changed(current: int, max_ammo: int)
+
+
+func iStart() -> void:
+	# 初始化弹药
+	current_ammo = max_ammo
+	ammo_changed.emit(current_ammo, max_ammo)
+
+	# 记录枪的初始位置
+	original_position = position
+
+	# 加载默认弹孔纹理（如果未设置）
+	if bullet_hole_texture == null:
+		bullet_hole_texture = load("res://materials/bullet_hole.png")
+
+	set_update(true)
+
+
+func Update(delta: float) -> void:
+	# 更新射击计时器
+	if fire_timer > 0:
+		fire_timer -= delta
+
+	# 检测射击输入
+	if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+		try_shoot()
+
+	# 检测装弹输入（R键）
+	if Input.is_key_pressed(KEY_R):
+		reload()
+
+	# 恢复后坐力
+	recover_recoil(delta)
+
+	# ========== 🔧 核心修复：每帧更新弹孔位置 ==========
+	update_bullet_holes()
+
+
+## 尝试射击
+func try_shoot():
+	# 检查射击冷却
+	if fire_timer > 0:
+		return
+
+	# 检查弹药
+	if current_ammo <= 0:
+		return
+	# 执行射击
+	shoot()
+
+	# 重置射击计时器
+	fire_timer = fire_rate
+
+
+## 执行射击
+func shoot():
+	# 立即播放射击音效
+	shoot_audio.play()
+
+	# 消耗弹药
+	current_ammo -= 1
+	ammo_changed.emit(current_ammo, max_ammo)
+
+	# 播放枪口特效
+	if muzzle_flash != null:
+		muzzle_flash.restart()
+		muzzle_flash.emitting = true
+
+	# 应用后坐力
+	apply_recoil()
+
+	# 执行射线检测
+	perform_raycast()
+
+
+## 执行射线检测（从屏幕中心射出）
+func perform_raycast():
+	if camera == null:
+		return
+
+	# 从摄像机位置向前发射射线
+	var from = camera.global_position
+	var to = from + (-camera.global_transform.basis.z * shoot_range)
+
+	# 创建射线查询
+	var space_state = get_world_3d().direct_space_state
+	var query = PhysicsRayQueryParameters3D.create(from, to)
+	query.collide_with_areas = false
+	query.collide_with_bodies = true
+
+	# 执行射线检测
+	var result = space_state.intersect_ray(query)
+
+	# 处理击中结果
+	if result:
+		handle_hit(result)
+
+
+## 处理射线击中
+func handle_hit(result: Dictionary):
+	# 获取击中信息
+	var hit_position: Vector3 = result["position"]
+	var hit_normal: Vector3 = result["normal"]
+	var hit_object = result["collider"]
+	
+	if show_bullet_tracer and bullet_scene != null:
+		spawn_bullet_tracer(camera.global_position,hit_position)
+
+	# 立即播放击中音效
+	if hit_audio != null:
+		hit_audio.global_position = hit_position
+		hit_audio.play()
+
+	# 创建弹孔（传递被击中物体）
+	create_bullet_hole(hit_position, hit_normal, hit_object)
+
+	# 物理击飞效果
+	if hit_object is RigidBulk:
+		# 计算击飞方向
+		var force_direction = (hit_position - camera.global_position).normalized()
+		var force = force_direction * bullet_force
+
+		# 限制垂直方向的力，防止飞天
+		force.y = clamp(force.y, -5.0, 5.0)
+
+		# 施加冲量
+		hit_object.apply_impulse(force, hit_position - hit_object.global_position)
+
+	# 调试：在控制台打印击中信息
+	print("Hit: ", hit_object.name, ", Position: ", hit_position)
+
+
+## 创建弹孔（跟随版：记录关联关系，手动更新位置）
+func create_bullet_hole(pos: Vector3, normal: Vector3, hit_object):
+	# 使用DecalActor节点创建弹孔
+	var decal = DecalActor.new()
+
+	# 设置弹孔纹理
+	if bullet_hole_texture != null:
+		decal.texture_albedo = bullet_hole_texture
+
+	# 设置弹孔大小
+	var random_scale = randf_range(0.8, 1.2)
+	decal.size = Vector3(0.2 * random_scale, 0.2 * random_scale, 0.5)
+
+
+	# 设置弹孔位置和朝向（总是添加到根节点）
+	decal.global_position = pos + normal * 0.01
+	decal.look_at(pos + normal, Vector3.UP)
+	decal.rotate_z(randf_range(0, TAU))
+
+	# ========== 🔧 核心修复：总是添加到根节点 ==========
+	get_tree().root.add_child(decal)
+
+	# ========== 🔧 如果是动态物体，记录跟随关系 ==========
+	if hit_object is RigidBulk:
+		# 计算弹孔相对于物体的局部坐标
+		var local_position = hit_object.to_local(decal.global_position)
+
+		# 计算弹孔相对于物体的局部旋转
+		var local_rotation = decal.global_rotation - hit_object.global_rotation
+
+		# 记录跟随数据
+		var track_data = {
+			"decal": decal,                    # 弹孔节点
+			"parent": hit_object,               # 关联的物体
+			"local_position": local_position,   # 局部位置偏移
+			"local_rotation": local_rotation    # 局部旋转偏移
+		}
+
+		bullet_hole_tracking.append(track_data)
+
+		print("  → 弹孔已创建并关联到物体: ", hit_object.name)
+		print("     局部位置: ", local_position)
+	else:
+		print("  → 弹孔已添加到静态表面")
+
+	# 添加到弹孔列表
+	bullet_holes.append(decal)
+
+	# 超过上限，删除最早的弹孔
+	if bullet_holes.size() > max_bullet_holes:
+		var oldest_hole = bullet_holes.pop_front()
+
+		# 同时从跟踪列表中移除
+		for i in range(bullet_hole_tracking.size() - 1, -1, -1):
+			if bullet_hole_tracking[i]["decal"] == oldest_hole:
+				bullet_hole_tracking.remove_at(i)
+				break
+
+		oldest_hole.queue_free()
+
+
+## ========== 🔧 新增函数：每帧更新弹孔位置 ==========
+func update_bullet_holes():
+	# 遍历所有需要跟随的弹孔
+	for i in range(bullet_hole_tracking.size() - 1, -1, -1):
+		var track_data = bullet_hole_tracking[i]
+		var decal = track_data["decal"]
+		var parent = track_data["parent"]
+
+		# 检查父物体和弹孔是否还有效
+		if not is_instance_valid(parent) or not is_instance_valid(decal):
+			# 如果无效，从列表中移除
+			bullet_hole_tracking.remove_at(i)
+			continue
+
+		# ========== 核心：根据物体的当前变换更新弹孔位置 ==========
+
+		# 将局部位置转换为世界位置
+		var new_global_position = parent.to_global(track_data["local_position"])
+		decal.global_position = new_global_position
+
+		# 更新旋转（保持相对旋转）
+		var new_global_rotation = parent.global_rotation + track_data["local_rotation"]
+		decal.global_rotation = new_global_rotation
+
+
+## 装弹
+func reload():
+	if current_ammo < max_ammo:
+		current_ammo = max_ammo
+		ammo_changed.emit(current_ammo, max_ammo)
+		print("Reloaded!")
+
+
+## 应用后坐力
+func apply_recoil():
+	# 向后的后坐力偏移
+	recoil_offset = Vector3(0, 0, recoil_amount)
+
+
+## 恢复后坐力
+func recover_recoil(delta: float):
+	# 平滑恢复到原始位置
+	recoil_offset = recoil_offset.lerp(Vector3.ZERO, recoil_recovery * delta)
+	position = original_position + recoil_offset
+
+
+## 获取当前弹药数
+func get_current_ammo() -> int:
+	return current_ammo
+
+
+## 获取最大弹药数
+func get_max_ammo() -> int:
+	return max_ammo
+	
+func spawn_bullet_tracer(from: Vector3, to: Vector3):
+	#实例化子弹
+	var bullet = bullet_scene.instantiate()
+	get_tree().root.add_child(bullet)
+	
+	#设置子弹起始位置（从枪口发出）
+	if muzzle_point != null:
+		bullet.global_position = muzzle_point.global_position
+	else:
+		bullet.global_position = from
+	
+	bullet.look_at(to,Vector3.UP)
+	
+	#计算飞行距离和时间
+	var distance = bullet.global_position.distance_to(to)
+	var fly_time = distance / bullet_speed
+	
+	#创建动画让子弹飞向目标
+	var tween = create_tween()
+	tween.tween_property(bullet,"global_position",to,fly_time)
+	
+	#到达后删除子弹
+	tween.tween_callback(func():bullet.queue_free())
+	

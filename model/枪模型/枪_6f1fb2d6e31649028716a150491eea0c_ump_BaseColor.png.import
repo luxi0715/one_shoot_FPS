@@ -1,0 +1,38 @@
+[remap]
+
+importer="texture"
+type="CompressedTexture2D"
+uid="uid://sqviucup48jy"
+path.s3tc="res://.i3d/imported/枪_6f1fb2d6e31649028716a150491eea0c_ump_BaseColor.png-deffcb1d29c22011d2a2117050613f0c.s3tc.ctex"
+metadata={
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
+}
+generator_parameters={
+"md5": "1f1c6691b67969571cdb25a170254862"
+}
+
+[deps]
+
+source_file="res://model/枪模型/枪_6f1fb2d6e31649028716a150491eea0c_ump_BaseColor.png"
+dest_files=["res://.i3d/imported/枪_6f1fb2d6e31649028716a150491eea0c_ump_BaseColor.png-deffcb1d29c22011d2a2117050613f0c.s3tc.ctex"]
+
+[params]
+
+compress/mode=2
+compress/high_quality=false
+compress/lossy_quality=0.7
+compress/hdr_compression=1
+compress/normal_map=0
+compress/channel_pack=0
+mipmaps/generate=true
+mipmaps/limit=-1
+roughness/mode=0
+roughness/src_normal=""
+process/fix_alpha_border=true
+process/premult_alpha=false
+process/normal_map_invert_y=false
+process/hdr_as_srgb=false
+process/hdr_clamp_exposure=false
+process/size_limit=0
+detect_3d/compress_to=0
